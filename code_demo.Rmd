@@ -132,8 +132,11 @@ AS this data is a text file we can read in the data using the *scan()* function.
 
 
 ```{r}
-
-king <- scan('https://robjhyndman.com/tsdldata/misc/kings.dat', skip = 3) 
+# Age at death of 42 successive kings of England
+# Source: Time Series Data Library, https://robjhyndman.com/tsdldata/misc/kings.dat
+king <- c(60, 43, 67, 50, 56, 42, 50, 65, 68, 43, 65, 34, 47, 34, 49, 41, 13, 35, 53, 56,
+          16, 43, 69, 59, 48, 59, 86, 55, 68, 51, 33, 49, 67, 77, 81, 67, 71, 81, 68, 70,
+          77, 56)
 king
 
 class(king)
@@ -540,6 +543,21 @@ To perform first differencing in R, you could use the diff() function. Here's an
 ```
 
 
+### ACF and PACF
+
+```{r}
+# ACF and PACF of weekly burglary, two years of lags
+ggAcf(ts_weekly_crimes, lag.max = 104) +
+  labs(title = "ACF: weekly burglary in Detroit")
+
+ggPacf(ts_weekly_crimes, lag.max = 104) +
+  labs(title = "PACF: weekly burglary in Detroit")
+
+# Or the series, ACF and PACF in a single figure
+ggtsdisplay(ts_weekly_crimes, lag.max = 104)
+```
+
+
 
 ## Aim B: Forecasting Burglary in the Absence of the Pandemic
 
@@ -562,17 +580,37 @@ train <- weekly_tsb %>% filter(as_date(week) < first_us_case)
 actual_2020 <- weekly_tsb %>% filter(as_date(week) >= first_us_case)
 ```
 
-### Step 2: Fit the SARIMA model
+
+### Step 2: Deal with the outlier, then fit the SARIMA model
+
+The training data contain one unusual period at the end of 2016 
+
+```{r}
+# Find unusual weeks in the training data
+outliers <- forecast::tsoutliers(ts(train$n, frequency = 52))
+
+# Which weeks were flagged, and what they were replaced with
+tibble(
+  week        = train$week[outliers$index],
+  recorded    = train$n[outliers$index],
+  replacement = round(outliers$replacements)
+)
+
+# Replace them in a copy of the training data
+train_clean <- train %>% mutate(n = as.numeric(n))
+train_clean$n[outliers$index] <- outliers$replacements
+```
 
 `ARIMA()` compares candidate models and chooses the one with the lowest AIC. This may take a few minutes.
 
 ```{r}
-fit <- train %>%
+fit <- train_clean %>%
   fabletools::model(sarima = ARIMA(n, ic = "aic"))
 
 # Shows which model was selected
 fabletools::report(fit)
 ```
+
 
 ### Step 3: Generate the forecast
 
@@ -615,7 +653,7 @@ ggplot(comparison, aes(x = date)) +
   scale_y_continuous(limits = c(0, NA), labels = scales::comma_format()) +
   labs(
     title = "Burglary during 2020 compared to pre-pandemic forecast",
-    subtitle = "Forecast calculated using data up to 20 January 2020",
+    subtitle = "Forecast calculated using data up to 20 January 2020 (outlier week replaced)",
     x = NULL,
     y = "Weekly burglary count",
     colour = "Significantly different\nfrom forecast"
@@ -835,12 +873,12 @@ The current model has no trend, so part of the gap may reflect the earlier decli
 
 ```{r}
 # The model used in Aim B
-fit_fixed <- train %>%
+fit_fixed <- train_clean %>%
   fabletools::model(sarima = ARIMA(n ~ pdq(2, 0, 0) + PDQ(1, 0, 0, period = 52)))
 fabletools::report(fit_fixed)
 
 # The same data with a trend and seasonal dummies
-fit_trend <- train %>%
+fit_trend <- train_clean %>%
   fabletools::model(sarima = ARIMA(n ~ trend() + season("year"), ic = "aic"))
 fabletools::report(fit_trend)
 ```
