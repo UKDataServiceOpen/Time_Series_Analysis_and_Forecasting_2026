@@ -906,7 +906,7 @@ The chosen model may not exactly match the `fable` result, as the two packages u
 
 ```{r}
 # Convert the training data to a ts object
-train_ts <- ts(train$n, frequency = 52, start = c(2015, 2))
+train_clean <- ts(train$n, frequency = 52, start = c(2015, 2))
 
 # Fit the model, using AIC as in the fable example
 aa_model <- forecast::auto.arima(train_ts, seasonal = TRUE, ic = "aic")
